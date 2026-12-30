@@ -1,6 +1,6 @@
 use crate::{
     document::{Annotation, Area, Document, Status, Transform, Update},
-    pixels,
+    pixels, studio,
 };
 use anyhow::{Context as _, Result, bail, ensure};
 use image::{ExtendedColorType, Rgba, RgbaImage, codecs::jpeg::JpegEncoder};
@@ -32,6 +32,7 @@ pub enum Job {
     Copy,
     Save(FileDialog),
     Replace(PathBuf),
+    Product(Box<studio::Task>),
 }
 
 impl Job {
@@ -44,6 +45,7 @@ impl Job {
             Self::Undo | Self::Redo => "Updating image…",
             Self::Copy => "Copying image…",
             Self::Save(_) | Self::Replace(_) => "Saving image…",
+            Self::Product(task) => return task.progress(),
         })
     }
 }
@@ -55,6 +57,7 @@ pub struct Reply {
     pub notice: Option<String>,
     pub confirm: Option<PathBuf>,
     pub error: Option<String>,
+    pub product: Option<studio::Event>,
 }
 
 pub struct Worker {
@@ -100,6 +103,10 @@ impl Worker {
             self.running = true;
             let _ = self.send.send((job, limit));
         }
+    }
+
+    pub fn idle(&self) -> bool {
+        !self.running
     }
 
     pub fn poll(&mut self) -> Option<Reply> {
@@ -153,6 +160,10 @@ impl Editor {
     }
 
     fn run(&mut self, job: Job, limit: u32, reply: &mut Reply) -> Result<()> {
+        if let Job::Product(task) = job {
+            reply.product = Some(task.run(self.doc.as_ref(), limit)?);
+            return Ok(());
+        }
         if let Job::Load(source) = job {
             if let Some(doc) = open(source, limit)? {
                 reply.updates.push(Update {
@@ -165,7 +176,7 @@ impl Editor {
         }
         let doc = self.doc.as_mut().context("Open an image first.")?;
         let update = match job {
-            Job::Load(_) => unreachable!(),
+            Job::Load(_) | Job::Product(_) => unreachable!(),
             Job::Preview(annotation) => {
                 let update = annotation.and_then(|a| doc.preview(&a));
                 self.preview = update.as_ref().and_then(|u| u.area);

@@ -34,7 +34,7 @@ impl Area {
         pos2(self.x as f32, self.y as f32)
     }
 
-    fn capture(self, source: &RgbaImage) -> RgbaImage {
+    pub fn capture(self, source: &RgbaImage) -> RgbaImage {
         imageops::crop_imm(source, self.x, self.y, self.w, self.h).to_image()
     }
 }
@@ -73,6 +73,45 @@ fn outline(text: &str, height: f32, at: Pos2) -> Vec<OutlinedGlyph> {
     glyphs
 }
 
+fn paint_glyphs(image: &mut RgbaImage, glyphs: Vec<OutlinedGlyph>, rgb: [u8; 3], offset: Pos2) {
+    let [r, g, b] = rgb;
+    for glyph in glyphs {
+        let p = glyph.px_bounds().min;
+        glyph.draw(|x, y, coverage| {
+            let x = x as i32 + p.x as i32 - offset.x as i32;
+            let y = y as i32 + p.y as i32 - offset.y as i32;
+            if let Some(pixel) = image.get_pixel_mut_checked(x as u32, y as u32) {
+                pixel.blend(&Rgba([r, g, b, (coverage * 255.).round() as u8]));
+            }
+        });
+    }
+}
+
+pub fn title(image: &mut RgbaImage, area: Area, text: &str) {
+    let mut height = area.h as f32 * 0.62;
+    while height >= 1. {
+        let glyphs = outline(text, height, Pos2::ZERO);
+        let mut bounds = Rect::NOTHING;
+        for glyph in &glyphs {
+            let rect = glyph.px_bounds();
+            bounds.extend_with(pos2(rect.min.x, rect.min.y));
+            bounds.extend_with(pos2(rect.max.x, rect.max.y));
+        }
+        if !bounds.is_positive() {
+            return;
+        }
+        if bounds.width() <= area.w as f32 && bounds.height() <= area.h as f32 {
+            let offset = pos2(
+                bounds.left() - area.x as f32,
+                (bounds.center().y - (area.y as f32 + area.h as f32 / 2.)).round(),
+            );
+            paint_glyphs(image, glyphs, [255; 3], offset);
+            return;
+        }
+        height *= 0.9;
+    }
+}
+
 impl Annotation {
     // Live previews and permanent edits both rasterize over a copy of the same source pixels.
     fn patch(&self, image: &RgbaImage) -> Option<Change> {
@@ -98,17 +137,7 @@ impl Annotation {
                 }
                 area = Area::clipped(rect, image.dimensions())?;
                 pixels = area.capture(image);
-                let [r, g, b] = *rgb;
-                for glyph in glyphs {
-                    let p = glyph.px_bounds().min;
-                    glyph.draw(|x, y, coverage| {
-                        let x = x as i32 + p.x as i32 - area.x as i32;
-                        let y = y as i32 + p.y as i32 - area.y as i32;
-                        if let Some(pixel) = pixels.get_pixel_mut_checked(x as u32, y as u32) {
-                            pixel.blend(&Rgba([r, g, b, (coverage * 255.).round() as u8]));
-                        }
-                    });
-                }
+                paint_glyphs(&mut pixels, glyphs, *rgb, area.origin());
             }
         }
         Some(Change::Patch(area, pixels))
@@ -145,7 +174,7 @@ impl Transform {
     }
 }
 
-fn resize(image: &RgbaImage, w: u32, h: u32) -> RgbaImage {
+pub fn resize(image: &RgbaImage, w: u32, h: u32) -> RgbaImage {
     if image.dimensions() == (w, h) {
         return image.clone();
     }

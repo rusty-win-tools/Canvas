@@ -13,7 +13,9 @@ pub const TOOLS: &[(&str, &str)] = &[
     ("\u{e8d2}", "Text"),
     ("\u{e7a8}", "Crop"),
     ("\u{e7c2}", "Pan"),
+    ("\u{e8b5}", "Product shots"),
 ];
+pub const STUDIO: usize = 6;
 const TEXT: usize = 3;
 const CROP: usize = 4;
 const PAN: usize = 5;
@@ -172,7 +174,11 @@ impl Camera {
         self.zoom = Some(new);
     }
 
-    fn image_rect(&mut self, view: Rect, pixels: Vec2, ppp: f32) -> Rect {
+    pub fn pan_by(&mut self, delta: Vec2) {
+        self.pan += delta;
+    }
+
+    pub fn image_rect(&mut self, view: Rect, pixels: Vec2, ppp: f32) -> Rect {
         let fit = ((view.size() - Vec2::splat(32.)) / pixels)
             .min_elem()
             .max(0.001);

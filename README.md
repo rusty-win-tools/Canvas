@@ -4,6 +4,17 @@
 
 An offline Windows screenshot editor. [Download the latest release](https://github.com/rusty-win-tools/Canvas/releases/latest), extract the ZIP for x64 or ARM64 and run `Canvas.exe`.
 
+## Export a matching set of product shots
+
+1. Open **Product shots** (`Ctrl+E`). An empty set takes a snapshot of the current editor image, including committed annotations. Use **Add files** or drop images to add more. Dropping several files anywhere opens this workspace without replacing the editor document. **Use editor** adds one in-memory snapshot; remove that item first to capture newer edits.
+2. Choose an exact PNG size: Wide 1600 × 900, Full HD 1920 × 1080, Link card 1200 × 630, Square 1080 × 1080 or Portrait 1080 × 1350. Set minimum padding, a solid or two-color gradient, drop shadow, and a bare, line or title frame. Choose an accent and add a short product name to the title frame. Each shot is centered and scaled to fit without stretching; small sources may be enlarged.
+3. **Auto-trim border** finds the bounds of pixels that differ from the corner matte, ignoring hidden colors in transparent pixels. Tolerance is per channel, from 0 to 32. A blank image or disagreeing corners keep the full image. Check the crop and toggle trimming off if it removes intended margins. For a custom crop, use the editor first.
+4. **Keep style** stores one reusable style, including the brand label, for the next launch. **Recall** restores it; **Reset** restores working defaults. Changing the style updates the whole set and resets all reviews. Covers are per screenshot, not part of the saved style.
+5. Use the shot selector or **Alt+Left / Alt+Right** to inspect each preview. Zoom with the wheel or **1:1**, pan with Space+drag or middle drag. Drag over private content to cover it with opaque pixels. **Cover top** and **Cover bottom** hide 10% of the cropped screenshot. **Ctrl+Z** removes the last cover. Covers are applied in source space before resizing; changing a cover resets that shot's checks.
+6. Check both privacy reminders **on each preview** after inspecting names, email, avatars, notifications, paths, tabs, URLs and keys. This is a manual review, not OCR or automated detection. Include the title and all exposed edges in your review. **Export** (`Ctrl+S` here) becomes available once every shot is checked. Choose a fresh folder and confirm.
+
+Canvas writes opaque flattened PNG copies named `Shot-001.png`, `Shot-002.png`, etc. in list order. Names do not reveal source filenames. A collision found in preflight blocks the batch. Each output is staged, verified against the reviewed source and rendered pixel fingerprints, and published without replacing existing files. Changed inputs require a reload and another review. A late collision, other error or **Stop** can leave a partial set; see the result summary. Up to 100 shots and 32 covers per shot. Closing discards the set and reviews. **The editor remains separate:** product covers do not redact the editor image, ordinary Save as or clipboard copies.
+
 ## Annotate and share
 
 1. Open or drop a PNG, JPEG, BMP or WebP, paste a bitmap from the Windows clipboard, or start a white 1280 × 720 image. Canvas edits screenshots; it does not capture the desktop. You can take a snip with **Win+Shift+S** and paste it.
@@ -20,6 +31,7 @@ An offline Windows screenshot editor. [Download the latest release](https://gith
 | Ctrl+R / Esc | Resize / cancel the current gesture or crop |
 | Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z | Undo / redo |
 | Ctrl+C / Ctrl+S | Copy bitmap / save as |
+| Ctrl+E | Product shots; Ctrl+O adds files there |
 | Ctrl+B | Collapse or expand the tool rail |
 
 Right-click the image for view, transform and export actions. Leave text-entry fields to use image shortcuts.
@@ -29,8 +41,8 @@ Right-click the image for view, transform and export actions. Leave text-entry f
 - The preview and committed marks use the same source-pixel rasterizer. Work is flattened as you go; there are no editable layers or project files. Undo retains up to 128 changes or 256 MiB of previous pixel regions in memory.
 - Saving suggests a separate name, asks before replacement and stages the encoded file in the destination folder before publishing it. Opening another image or closing with unsaved changes asks for confirmation. Copying does not mark work saved. There is no autosave or crash recovery.
 - Up to 24 megapixels and 8192 pixels per side, subject to the graphics driver's texture limit. Images are converted to 8-bit RGBA; animation, source metadata and color profiles are not preserved. Text uses the bundled Ubuntu Light font, with limited script support and no complex shaping.
-- No network, telemetry, capture service or clipboard monitoring. Clipboard access is user-initiated. The suite shell keeps appearance preferences and a single-instance lock under `%LOCALAPPDATA%\Canvas`.
+- No upload service, telemetry, capture service or clipboard monitoring. Clipboard access is user-initiated. The suite shell keeps appearance preferences and a single-instance lock under `%LOCALAPPDATA%\Canvas`. **Keep style** writes `product-style-v1.json` there; image paths, masks and review fingerprints are kept in memory only.
 
 ## Build
 
-Use stable Rust with the matching Windows MSVC target, Visual C++ build tools and Windows SDK. Run `.\release.ps1` from this folder, or `.\release.ps1 -Architecture arm64` with the ARM64 tools installed. Run `cargo test --locked` for the focused tests. Dependencies include the vendored `pulse_ui` (eframe/egui), `image`, `arboard`, `ab_glyph`, `epaint_default_fonts`, `rfd` and `tempfile`. The GUI uses the OpenGL renderer.
+Use stable Rust with the matching Windows MSVC target, Visual C++ build tools and Windows SDK. Run `.\release.ps1` from this folder, or `.\release.ps1 -Architecture arm64` with the ARM64 tools installed. Run `cargo test --locked` for the focused tests. Dependencies include the vendored `pulse_ui` (eframe/egui), `image`, `arboard`, `ab_glyph`, `epaint_default_fonts`, `rfd`, `tempfile`, Serde/JSON for styles and `blake3` for matching reviewed pixels. The GUI uses the OpenGL renderer.

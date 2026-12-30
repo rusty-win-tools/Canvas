@@ -2,6 +2,8 @@
 
 mod document;
 mod pixels;
+mod product;
+mod studio;
 mod view;
 mod worker;
 
@@ -15,13 +17,15 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use view::{Surface, TOOLS, Tools};
+use studio::Studio;
+use view::{STUDIO, Surface, TOOLS, Tools};
 use worker::{Job, Source, Worker};
 
 fn main() {
-    pulse_ui::run("Canvas", |cc, shell| {
+    pulse_ui::run("Canvas", |cc, mut shell| {
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         Canvas {
+            studio: Studio::new(&mut shell),
             shell,
             worker: Worker::start(cc.egui_ctx.clone()),
             surface: Surface::default(),
@@ -46,6 +50,8 @@ enum Action {
 enum Dialog {
     Discard(Action),
     Replace(PathBuf),
+    Export(PathBuf),
+    Exported(product::Report),
     Resize { w: u32, h: u32, linked: bool },
     Error(String),
 }
@@ -56,6 +62,7 @@ struct Canvas {
     surface: Surface,
     status: Status,
     tools: Tools,
+    studio: Studio,
     dialog: Option<Dialog>,
     exiting: bool,
 }
@@ -127,6 +134,11 @@ impl Canvas {
     fn poll(&mut self, ctx: &Context) {
         if let Some(reply) = self.worker.poll() {
             self.status = reply.status;
+            if let Some(event) = reply.product
+                && let Some(dialog) = self.studio.receive(ctx, &mut self.shell, event)
+            {
+                self.dialog = Some(dialog);
+            }
             for update in reply.updates {
                 self.surface.update(ctx, update);
             }
@@ -348,6 +360,8 @@ impl Canvas {
         let title = match &dialog {
             Dialog::Discard(_) => "Unsaved changes",
             Dialog::Replace(_) => "Replace this file?",
+            Dialog::Export(_) => "Export reviewed copies?",
+            Dialog::Exported(_) => "Product shot results",
             Dialog::Resize { .. } => "Resize image",
             Dialog::Error(_) => "Canvas couldn’t complete that",
         };
@@ -365,6 +379,30 @@ impl Canvas {
                         path.display()
                     ));
                     "Replace"
+                }
+                Dialog::Export(folder) => {
+                    can_apply = self.studio.confirm(ui);
+                    ui.label(folder.display().to_string());
+                    ui.label(pulse_ui::small(t, "Shot-001.png, Shot-002.png, … in list order. Each file must match its approved preview."));
+                    "Export PNGs"
+                }
+                Dialog::Exported(report) => {
+                    ui.label(format!(
+                        "{} exported  ·  {} failed{}",
+                        report.done,
+                        report.errors.len(),
+                        if report.stopped { "  ·  Stopped" } else { "" }
+                    ));
+                    ui.label(report.folder.display().to_string());
+                    ScrollArea::vertical().max_height(220.).show(ui, |ui| {
+                        for (i, error) in &report.errors {
+                            ui.colored_label(
+                                t.danger,
+                                format!("{}  ·  {error}", product::output_name(*i)),
+                            );
+                        }
+                    });
+                    return ui.button("Close").clicked();
                 }
                 Dialog::Resize { w, h, linked } => {
                     let (ow, oh) = self.surface.dimensions().unwrap_or((1, 1));
@@ -414,8 +452,9 @@ impl Canvas {
             let action = match dialog {
                 Dialog::Discard(action) => action,
                 Dialog::Replace(path) => Action::Job(Job::Replace(path)),
+                Dialog::Export(folder) => Action::Job(self.studio.publish(folder)),
                 Dialog::Resize { w, h, .. } => Action::Job(Job::Transform(Transform::Resize(w, h))),
-                Dialog::Error(_) => return,
+                Dialog::Error(_) | Dialog::Exported(_) => return,
             };
             self.execute(ctx, frame, action, true);
         }
@@ -450,12 +489,42 @@ impl eframe::App for Canvas {
             }
         });
         let prev = self.tools.index;
-        let mut action = if enabled { self.shortcuts(ctx) } else { None };
-        self.shell
-            .nav(ctx, &mut self.tools.index, TOOLS, "Space + drag to pan");
+        let dropped = if enabled {
+            pulse_ui::dropped(ctx)
+        } else {
+            Vec::new()
+        };
+        let mut action = None;
+        if enabled {
+            if dropped.len() > 1 || (prev == STUDIO && !dropped.is_empty()) {
+                self.tools.index = STUDIO;
+                self.studio.add(
+                    dropped.into_iter().map(product::Source::File),
+                    &mut self.shell,
+                );
+            } else if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::E)) {
+                self.tools.index = STUDIO;
+            } else if prev != STUDIO {
+                action = self.shortcuts(ctx);
+            }
+        }
+        self.shell.nav(
+            ctx,
+            &mut self.tools.index,
+            TOOLS,
+            "Ctrl+E  Product shots\nSpace + drag to pan",
+        );
         if prev != self.tools.index {
             self.cancel(ctx);
+            self.studio.cancel_drag();
             self.tools.changed();
+            if self.tools.index == STUDIO
+                && enabled
+                && self.studio.empty()
+                && self.surface.dimensions().is_some()
+            {
+                action = Some(Action::Job(studio::Task::Snapshot.job()));
+            }
         }
         let t = self.shell.t;
         pulse_ui::body(t).show(ctx, |ui| {
@@ -466,6 +535,19 @@ impl eframe::App for Canvas {
                 }
             }
             let dimensions = self.surface.dimensions();
+            if self.tools.index == STUDIO {
+                if let Some(job) = self.studio.show(
+                    ui,
+                    &mut self.shell,
+                    frame,
+                    dimensions.is_some(),
+                    enabled,
+                    self.worker.idle(),
+                ) {
+                    action = Some(Action::Job(job));
+                }
+                return;
+            }
             action = self.toolbar(ui, t, dimensions.is_some()).or(action.take());
             if let Some(size) = dimensions {
                 action = self
@@ -508,6 +590,7 @@ impl eframe::App for Canvas {
                         ui.horizontal(|ui| {
                             ui.spinner();
                             ui.label(label);
+                            self.studio.progress(ui);
                         })
                     });
                 });
@@ -518,7 +601,11 @@ impl eframe::App for Canvas {
             p.text(
                 ctx.content_rect().center(),
                 Align2::CENTER_CENTER,
-                "Drop image to open",
+                if self.tools.index == STUDIO || ctx.input(|i| i.raw.hovered_files.len() > 1) {
+                    "Add product screenshots"
+                } else {
+                    "Drop image to open"
+                },
                 pulse_ui::bold(25.),
                 Color32::WHITE,
             );
