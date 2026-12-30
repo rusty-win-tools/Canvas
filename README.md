@@ -1,8 +1,23 @@
-# Rusty Canvas
+<p align="center"><img src="docs/images/banner.svg" width="100%" alt="Rusty Canvas: Edit images and annotate screenshots"></p>
+<h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Canvas</h1>
+<p align="center"><a href="#windows-downloads">Install</a> &middot; <a href="#export-a-matching-set-of-product-shots">How to use it</a> &middot; <a href="#build">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Canvas/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
-![Rusty Canvas](docs/images/banner.svg)
+Annotate screenshots offline, cover sensitive details and export a matching set of PNGs. Paste a snip from the Windows clipboard or drop an image into the editor.
 
-An offline Windows screenshot editor. [Download the latest release](https://github.com/rusty-win-tools/Canvas/releases/latest), extract the ZIP for x64 or ARM64 and run `Canvas.exe`.
+## Windows downloads
+
+Sign in to GitHub with access to this repository. Check **Settings > System > About > System type** if you're unsure which file to use.
+
+| Your PC | Installer | Portable |
+| --- | --- | --- |
+| Intel or AMD (x64) | [Install x64](https://github.com/rusty-win-tools/Canvas/releases/latest/download/Canvas-windows-x64.msi) | [x64 ZIP](https://github.com/rusty-win-tools/Canvas/releases/latest/download/Canvas-windows-x64.zip) |
+| Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/Canvas/releases/latest/download/Canvas-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/Canvas/releases/latest/download/Canvas-windows-arm64.zip) |
+
+- **Installer:** Close the app before updating. Run the MSI, then open **Rusty Canvas** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
+- **Portable:** Extract the ZIP to a folder and run `Canvas.exe`. No setup is required.
+
+The [latest release](https://github.com/rusty-win-tools/Canvas/releases/latest) includes standalone executables and checksums.
+To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt` (portable files) or `MSI-SHA256SUMS.txt` (installers).
 
 ## Export a matching set of product shots
 
@@ -46,3 +61,16 @@ Right-click the image for view, transform and export actions. Leave text-entry f
 ## Build
 
 Use stable Rust with the matching Windows MSVC target, Visual C++ build tools and Windows SDK. Run `.\release.ps1` from this folder, or `.\release.ps1 -Architecture arm64` with the ARM64 tools installed. Run `cargo test --locked` for the focused tests. Dependencies include the vendored `pulse_ui` (eframe/egui), `image`, `arboard`, `ab_glyph`, `epaint_default_fonts`, `rfd`, `tempfile`, Serde/JSON for styles and `blake3` for matching reviewed pixels. The GUI uses the OpenGL renderer.
+
+### Build the Windows installer
+
+From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+
+```powershell
+.\release.ps1 -Architecture x64
+.\installer\build.ps1 -Architecture x64
+```
+
+Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
+in a temporary folder and checks the packaged executable against the ZIP before writing
+the MSI to `dist`.
