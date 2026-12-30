@@ -17,7 +17,7 @@ Sign in to GitHub with access to this repository. Check **Settings > System > Ab
 - **Portable:** Extract the ZIP to a folder and run `Canvas.exe`. No setup is required.
 
 The [latest release](https://github.com/rusty-win-tools/Canvas/releases/latest) includes standalone executables and checksums.
-To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt` (portable files) or `MSI-SHA256SUMS.txt` (installers).
+To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt`.
 
 ## Export a matching set of product shots
 
@@ -57,6 +57,25 @@ Right-click the image for view, transform and export actions. Leave text-entry f
 - Saving suggests a separate name, asks before replacement and stages the encoded file in the destination folder before publishing it. Opening another image or closing with unsaved changes asks for confirmation. Copying does not mark work saved. There is no autosave or crash recovery.
 - Up to 24 megapixels and 8192 pixels per side, subject to the graphics driver's texture limit. Images are converted to 8-bit RGBA; animation, source metadata and color profiles are not preserved. Text uses the bundled Ubuntu Light font, with limited script support and no complex shaping.
 - No upload service, telemetry, capture service or clipboard monitoring. Clipboard access is user-initiated. The suite shell keeps appearance preferences and a single-instance lock under `%LOCALAPPDATA%\Canvas`. **Keep style** writes `product-style-v1.json` there; image paths, masks and review fingerprints are kept in memory only.
+
+## Worksets and offline guide
+
+Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
+saved worksets and the built-in guide. Press Enter to open the first matching page.
+Choose **Build**, add pages in the order you use them, rearrange the steps and
+save a named workset. Reopen it under **Saved** and choose a step to go there.
+Press **Ctrl+Alt+J** again to pick up at the next step. A step changes the view;
+it never automatically runs a command. Up to 24 worksets are stored locally in
+`worksets.txt` alongside appearance settings.
+
+To reuse inputs, drop them into the app first. **Attach last drop** adds up to
+64 local paths to a draft. Saving records the paths in plain text, not the files
+or unsaved changes. Review the list and use **Open inputs in this view** to send
+it through the normal drop handler. Existing format and item limits still apply.
+Removing a workset never removes source files.
+
+From Hub or a shortcut, `Canvas.exe --handoff "C:\Example\input"` routes local
+paths through the same import flow at startup. Use supported input types only.
 
 ## Build
 
