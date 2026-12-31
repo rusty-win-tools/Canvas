@@ -155,9 +155,6 @@ impl Canvas {
     }
 
     fn shortcuts(&mut self, ctx: &Context) -> Option<Action> {
-        if let Some(path) = ctx.input(|i| i.raw.dropped_files.iter().find_map(|f| f.path.clone())) {
-            return Some(Action::Job(Job::Load(Source::File(path))));
-        }
         if ctx.wants_keyboard_input() {
             return None;
         }
@@ -502,6 +499,8 @@ impl eframe::App for Canvas {
                     dropped.into_iter().map(product::Source::File),
                     &mut self.shell,
                 );
+            } else if let Some(path) = dropped.into_iter().next() {
+                action = Some(Action::Job(Job::Load(Source::File(path))));
             } else if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::E)) {
                 self.tools.index = STUDIO;
             } else if prev != STUDIO {
