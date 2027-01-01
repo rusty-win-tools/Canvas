@@ -1,5 +1,10 @@
 <p align="center"><img src="docs/images/banner.svg" width="100%" alt="Rusty Canvas: Edit images and annotate screenshots"></p>
 <h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Canvas</h1>
+<p align="center">
+  <a href="https://github.com/rusty-win-tools/Canvas/actions/workflows/windows.yml"><img src="https://github.com/rusty-win-tools/Canvas/actions/workflows/windows.yml/badge.svg?branch=main" alt="Windows CI and release"></a>
+  <a href="https://github.com/rusty-win-tools/Canvas/actions/workflows/security.yml"><img src="https://github.com/rusty-win-tools/Canvas/actions/workflows/security.yml/badge.svg?branch=main" alt="Repository security"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 <p align="center"><a href="#windows-downloads">Install</a> &middot; <a href="#export-a-matching-set-of-product-shots">How to use it</a> &middot; <a href="#build">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Canvas/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
 Annotate screenshots offline, cover sensitive details and export a matching set of PNGs. Paste a snip from the Windows clipboard or drop an image into the editor.
@@ -14,12 +19,12 @@ Choose the download that matches **Settings > System > About > System type**. No
 | Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/Canvas/releases/latest/download/Canvas-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/Canvas/releases/latest/download/Canvas-windows-arm64.zip) |
 
 - **Installer:** Close the app before updating. Run the MSI, then open **Rusty Canvas** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
-- **Portable:** Extract the ZIP to a folder and run `Canvas.exe`. No setup is required.
+- **Portable:** Extract the **entire ZIP** into a new folder and run `Canvas.exe`. Keep `rusty-canvas-engine.exe`, the runtime, resources and subfolders together.
 
-The [latest release](https://github.com/rusty-win-tools/Canvas/releases/latest) includes standalone executables and checksums.
-To verify an MSI, ZIP or EXE, open PowerShell in your download folder and run
-`Get-FileHash .\Canvas-windows-x64.msi -Algorithm SHA256`, replacing the filename with yours.
-Compare the hash with the entry for that filename in `SHA256SUMS.txt` from the same release.
+Both formats contain the WinUI 3 app, its local Rust engine, .NET and the Windows App SDK.
+`Canvas.exe` alone is not a portable copy. To check the download in PowerShell, run
+`Get-FileHash .\Canvas-windows-x64.msi -Algorithm SHA256`, replacing the filename with your MSI or ZIP.
+Compare the hash with the entry in [SHA256SUMS.txt](https://github.com/rusty-win-tools/Canvas/releases/latest/download/SHA256SUMS.txt) from the same release.
 
 ## Export a matching set of product shots
 
@@ -58,7 +63,7 @@ Right-click the image for view, transform and export actions. Leave text-entry f
 - The preview and committed marks use the same source-pixel rasterizer. Work is flattened as you go; there are no editable layers or project files. Undo retains up to 128 changes or 256 MiB of previous pixel regions in memory.
 - Saving suggests a separate name, asks before replacement and stages the encoded file in the destination folder before publishing it. Opening another image or closing with unsaved changes asks for confirmation. Copying does not mark work saved. There is no autosave or crash recovery.
 - Up to 24 megapixels and 8192 pixels per side, subject to the graphics driver's texture limit. Images are converted to 8-bit RGBA; animation, source metadata and color profiles are not preserved. Text uses the bundled Ubuntu Light font, with limited script support and no complex shaping.
-- No upload service, telemetry, capture service or clipboard monitoring. Clipboard access is user-initiated. The suite shell keeps appearance preferences and a single-instance lock under `%LOCALAPPDATA%\Canvas`. **Keep style** writes `product-style-v1.json` there; image paths, masks and review fingerprints are kept in memory only.
+- No upload service, telemetry, capture service or clipboard monitoring. Clipboard access is user-initiated. The suite shell keeps appearance preferences and a single-instance lock under `%LOCALAPPDATA%\Rusty\Canvas.WinUI`. **Keep style** writes `product-style-v1.json` there; image paths, masks and review fingerprints are kept in memory only.
 
 ## Worksets and offline guide
 
@@ -79,22 +84,28 @@ Removing a workset never removes source files.
 From Hub or a shortcut, `Canvas.exe --handoff "C:\Example\input"` routes local
 paths through the same import flow at startup. Use supported input types only.
 
-## WinUI 3 preview
+## WinUI 3 and local builds
 
-The optional WinUI 3 interface uses a local Rust engine. It stores its own settings
-and Worksets under `%LOCALAPPDATA%\Rusty\Canvas.WinUI`. The release downloads
-still use the original interface; some features and shortcuts differ.
+The Windows downloads use WinUI 3 and a local Rust engine. Settings and
+Worksets live in `%LOCALAPPDATA%\Rusty\Canvas.WinUI`, separate from the classic app.
 
-From the repository root, with the .NET 10 SDK, Windows App Runtime 2, stable Rust
+For a framework-dependent build, use the .NET 10 SDK, Windows App Runtime 2, stable Rust
 for MSVC, Visual C++ tools and the Windows SDK:
 
 ```powershell
-dotnet build .\winui\RustyCanvas.csproj -c Release -r win-x64
+dotnet build .\winui\RustyCanvas.csproj -c Release -r win-x64 -p:Platform=x64
 cargo test --locked --release --manifest-path .\winui\engine\Cargo.toml
 ```
 
-Open `RustyCanvas.exe` in the build output. Keep `rusty-canvas-engine.exe` and
+Open `Canvas.exe` in the build output. Keep `rusty-canvas-engine.exe` and
 the other output files beside it. Press **Ctrl+Alt+J** for Worksets and help.
+
+For a self-contained build, run `.\release.ps1` from the repository root.
+It checks the Rust engine, publishes the WinUI project and verifies the ZIP
+under `dist`. The root Cargo project also contains the classic interface.
+GitHub Actions builds x64 and ARM64, checks the installers against the ZIPs,
+and publishes both formats and checksums only for the current approved PR
+merge on `main`.
 
 ## Build
 
@@ -102,7 +113,7 @@ Use stable Rust with the matching Windows MSVC target, Visual C++ build tools an
 
 ### Build the Windows installer
 
-From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+From the repository root in PowerShell 7.3 or later, with the .NET 10 SDK:
 
 ```powershell
 .\release.ps1 -Architecture x64
@@ -110,5 +121,5 @@ From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newe
 ```
 
 Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
-in a temporary folder and checks the packaged executable against the ZIP before writing
+in a temporary folder and checks every installed file against the ZIP before writing
 the MSI to `dist`.

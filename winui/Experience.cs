@@ -41,32 +41,32 @@ public sealed partial class MainWindow
     private readonly CheckBox keepAspect = new() { Content = "Keep proportions", IsChecked = true };
     private readonly TextBox output = new() { Header = "Copy name", MaxLength = 180, PlaceholderText = "Name or file.png" };
     private readonly ComboBox encoding = Choices("File format", "PNG · lossless", "JPEG · white matte");
-    private readonly TextBlock documentInfo = Caption("No image open");
-    private readonly StackPanel controls = new() { Spacing = 10, IsHitTestVisible = false };
-    private readonly StackPanel welcome = new() { Spacing = 10 };
-    private readonly StackPanel start = new() { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock documentInfo = Caption("");
+    private readonly Grid editorSurface = new() { Visibility = Visibility.Collapsed };
+    private readonly Grid editorCommands = new() { Visibility = Visibility.Collapsed };
+    private readonly ScrollViewer start = new() { VerticalContentAlignment = VerticalAlignment.Center };
     private readonly ProgressRing loading = new() { IsActive = false, Width = 44, Height = 44 };
-    private readonly Button undo = new() { Content = "Undo", IsEnabled = false };
-    private readonly Button redo = new() { Content = "Redo", IsEnabled = false };
+    private readonly Button undo = IconButton("\uE7A7", "Undo (Ctrl+Z)");
+    private readonly Button redo = IconButton("\uE7A6", "Redo (Ctrl+Y)");
     private readonly Button save = new() { Content = "Save copy", IsEnabled = false };
     private readonly Image shot = new() { Stretch = Stretch.Fill };
     private readonly CheckBox privacy = new() { Content = Explain("Checked names, email, avatars and alerts") };
     private readonly CheckBox edges = new() { Content = Explain("Checked URLs, paths, tabs and access keys") };
     private readonly Button exportShot = new() { Content = "Export PNG", IsEnabled = false };
-    private readonly TextBlock shotHint = Explain("Add or drop screenshots, or take an editor snapshot.");
+    private readonly TextBlock shotHint = Explain("");
     private readonly ProgressRing rendering = new() { IsActive = false, Width = 44, Height = 44 };
     private int width, height;
     private bool dirty, busy, linking;
     private string name = "";
     private uint? pointer;
     private object? crop;
-    private readonly StackPanel cropActions = new() { Orientation = Orientation.Horizontal, Spacing = 6, Visibility = Visibility.Collapsed };
+    private readonly Border cropActions = new() { Visibility = Visibility.Collapsed };
     private readonly List<Point> points = [];
 
     private static ComboBox Choices(string header, params string[] values) =>
         new() { Header = header, ItemsSource = values, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
     private static NumberBox Dimension(string title) =>
-        new() { Header = title, Width = 89, MinWidth = 0, Minimum = 1, Maximum = 8192, SmallChange = 1 };
+        new() { Header = title, MinWidth = 0, Minimum = 1, Maximum = 8192, SmallChange = 1 };
     private static TextBlock Explain(string text) =>
         new() { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 13 };
 
@@ -77,18 +77,72 @@ public sealed partial class MainWindow
         return row;
     }
 
-    private static Grid Workspace(Grid center, StackPanel tools)
+    private static Border Inspector(string title, params UIElement[] fields)
     {
-        var layout = new Grid { ColumnSpacing = 14 };
+        var content = new StackPanel { Spacing = 8, Children = { Heading(title) } };
+        foreach (var field in fields) content.Children.Add(field);
+        var card = Card(content);
+        card.Padding = new Thickness(14);
+        return card;
+    }
+
+    private static Grid Workspace(Grid center, FrameworkElement tools)
+    {
+        var layout = new Grid { ColumnSpacing = 12 };
         layout.ColumnDefinitions.Add(new ColumnDefinition());
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(252) });
-        var aside = new ScrollViewer { Content = Card(tools) };
+        var side = new ColumnDefinition { Width = new GridLength(268) };
+        var lower = new RowDefinition { Height = new GridLength(0) };
+        layout.ColumnDefinitions.Add(side);
+        layout.RowDefinitions.Add(new RowDefinition());
+        layout.RowDefinitions.Add(lower);
+        var aside = new ScrollViewer { Content = tools, Padding = new Thickness(0, 0, 6, 0) };
         Grid.SetColumn(aside, 1);
         var surface = Card(center);
-        surface.Padding = new Thickness(12);
+        surface.Padding = new Thickness(10);
         layout.Children.Add(surface);
         layout.Children.Add(aside);
+        // The two zoom surfaces must always have a bounded viewport, even with a long inspector.
+        layout.SizeChanged += (_, e) =>
+        {
+            var width = e.NewSize.Width;
+            bool stack = width < 640;
+            layout.ColumnSpacing = stack ? 0 : 12;
+            layout.RowSpacing = stack ? 12 : 0;
+            Grid.SetColumn(aside, stack ? 0 : 1);
+            Grid.SetRow(aside, stack ? 1 : 0);
+            side.Width = new GridLength(stack ? 0 : Math.Clamp(width * .3, 268, 320));
+            lower.Height = stack ? new GridLength(.64, GridUnitType.Star) : new GridLength(0);
+        };
         return layout;
+    }
+
+    private static Grid ViewBar(FrameworkElement left, FrameworkElement status, Action<float> changeZoom,
+        float smaller, float larger)
+    {
+        Button Zoom(string label, string name, float factor)
+        {
+            var button = new Button { Content = label, Padding = new Thickness(9, 4, 9, 4) };
+            AutomationProperties.SetName(button, name);
+            ToolTipService.SetToolTip(button, name);
+            button.Click += (_, _) => changeZoom(factor);
+            return button;
+        }
+        var zoom = Bar(Zoom("−", "Zoom out", smaller), Zoom("Fit", "Fit image", 0),
+            Zoom("1:1", "Actual pixels", -1), Zoom("+", "Zoom in", larger));
+        zoom.Spacing = 4;
+        status.VerticalAlignment = VerticalAlignment.Center;
+        var footer = Row(left, status, zoom);
+        footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        footer.SizeChanged += (_, e) =>
+        {
+            bool stack = e.NewSize.Width < 460;
+            Grid.SetRow(status, stack ? 1 : 0);
+            Grid.SetColumn(status, stack ? 0 : 1);
+            Grid.SetColumnSpan(status, stack ? 3 : 1);
+            footer.RowSpacing = stack ? 4 : 0;
+        };
+        return footer;
     }
 
     private Button Command(string title, Func<Task> action, bool primary = false)
@@ -127,16 +181,37 @@ public sealed partial class MainWindow
 
     private void BuildPages()
     {
-        var open = Command("Open image", () => ReplaceAsync("open"), true);
-        var paste = Command("Paste", () => ReplaceAsync("paste"));
-        var blank = Command("New", () => ReplaceAsync("blank"));
+        Button Source(string title, string op, string shortcut, bool primary = false)
+        {
+            var button = Command(title, () => ReplaceAsync(op), primary);
+            ToolTipService.SetToolTip(button, $"{title} ({shortcut})");
+            return button;
+        }
+        save.Style = StyleFor("AccentButtonStyle");
+        ToolTipService.SetToolTip(save, "Save a new file (Ctrl+S)");
+        editorCommands.Children.Add(RustyUi.Toolbar(Source("New", "blank", "Ctrl+N"), Source("Paste", "paste", "Ctrl+V"),
+            Source("Open image", "open", "Ctrl+O"), save));
         Wire(save, SaveCopyAsync);
+        undo.IsEnabled = redo.IsEnabled = false;
         Wire(undo, () => EditAsync(new { op = "undo" }));
         Wire(redo, () => EditAsync(new { op = "redo" }));
 
-        start.Children.Add(new FontIcon { Glyph = "\uE91B", FontSize = 42 });
-        start.Children.Add(Heading("Annotate a screenshot"));
-        start.Children.Add(Explain("Open or drop an image, paste a snip or\nstart a blank canvas. Drop several for a set."));
+        var entry = RustyUi.Toolbar(Source("Open image", "open", "Ctrl+O", true), Source("Paste", "paste", "Ctrl+V"),
+            Source("New 1280 × 720", "blank", "Ctrl+N"));
+        entry.HorizontalAlignment = HorizontalAlignment.Center;
+        var studioLink = ActionButton("Product shots", () => { GoTo(ProductPage); return Task.CompletedTask; });
+        ToolTipService.SetToolTip(studioLink, "Review a set of screenshots (Ctrl+E)");
+        start.Content = new StackPanel
+        {
+            Spacing = 14, MaxWidth = 490, HorizontalAlignment = HorizontalAlignment.Center,
+            Children =
+            {
+                RustyUi.Empty("\uE91B", "Annotate an image", "Drop a PNG, JPEG, BMP or WebP here. To paste a screenshot, take a snip with Win + Shift + S first."),
+                entry,
+                Row(new FontIcon { Glyph = "\uE8B9", FontSize = 16 },
+                    Explain("Drop several images to frame and review them as a set."), studioLink)
+            }
+        };
         sheet.Children.Add(checker);
         sheet.Children.Add(artwork);
         sheet.Children.Add(detailTile);
@@ -155,10 +230,10 @@ public sealed partial class MainWindow
         gestures.PointerReleased += EndMark;
         gestures.PointerCaptureLost += (_, args) => { if (pointer == args.Pointer.PointerId) ClearGuide(); };
         gestures.PointerCanceled += (_, args) => { if (pointer == args.Pointer.PointerId) ClearGuide(); };
-        var board = new Grid { Children = { viewport, start, loading } };
-        var footer = Row(Bar(undo, redo), documentInfo, Bar(Zoom("−", .75f), Zoom("Fit", 0), Zoom("1:1", -1), Zoom("+", 1.33f)));
-        documentInfo.VerticalAlignment = VerticalAlignment.Center;
-        var center = new Grid { RowSpacing = 12 };
+        var board = RustyUi.Inset(viewport);
+        board.Padding = new Thickness(0);
+        var footer = ViewBar(Bar(undo, redo), documentInfo, factor => ChangeZoom(viewport, sheet, width, factor), .75f, 1.33f);
+        var center = new Grid { RowSpacing = 8 };
         center.RowDefinitions.Add(new RowDefinition());
         center.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Grid.SetRow(footer, 1);
@@ -166,17 +241,24 @@ public sealed partial class MainWindow
         center.Children.Add(footer);
 
         var swatch = new Border { Width = 25, Height = 16, CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(palette.Color) };
-        var ink = new Button { Content = Bar(swatch, new TextBlock { Text = "Ink color" }), Flyout = new Flyout { Content = palette } };
-        palette.ColorChanged += (_, e) => swatch.Background = new SolidColorBrush(e.NewColor);
+        var inkValue = new TextBlock();
+        var ink = new Button { Content = Bar(swatch, inkValue), Flyout = new Flyout { Content = palette },
+            HorizontalAlignment = HorizontalAlignment.Stretch };
+        void ShowInk(Color color)
+        {
+            swatch.Background = new SolidColorBrush(color);
+            inkValue.Text = $"Ink · #{color.R:X2}{color.G:X2}{color.B:X2}";
+            AutomationProperties.SetName(ink, $"Choose {inkValue.Text}");
+        }
+        ShowInk(palette.Color);
+        palette.ColorChanged += (_, e) => ShowInk(e.NewColor);
         var colors = Swatches();
-        cropActions.Children.Add(Command("Apply crop", ApplyCropAsync, true));
-        cropActions.Children.Add(ActionButton("Cancel", () => { ClearGuide(); return Task.CompletedTask; }));
+        cropActions.Child = RustyUi.Toolbar(Command("Apply crop", ApplyCropAsync, true),
+            ActionButton("Cancel", () => { ClearGuide(); return Task.CompletedTask; }));
         var help = Explain("");
-        var heading = Heading("Annotate");
         void UpdateTool(DrawTool selected)
         {
             tool = selected;
-            heading.Text = $"{tool} tool";
             stroke.Visibility = ShowIf(tool is DrawTool.Pen or DrawTool.Arrow or DrawTool.Box);
             colors.Visibility = ink.Visibility = ShowIf(tool is DrawTool.Pen or DrawTool.Arrow or DrawTool.Box or DrawTool.Text);
             annotation.Visibility = font.Visibility = ShowIf(tool == DrawTool.Text);
@@ -186,7 +268,9 @@ public sealed partial class MainWindow
                 DrawTool.Cover => "Drag to replace sensitive pixels with an opaque cover.",
                 DrawTool.Crop => "Drag to select. Enter applies, Esc cancels.",
                 DrawTool.Pan => "Drag to pan. Use the wheel to zoom at the pointer.",
-                _ => "Drag on the image. Release to commit."
+                DrawTool.Box => "Drag between opposite corners to outline an area.",
+                DrawTool.Arrow => "Drag toward the point you want the arrow to mark.",
+                _ => "Draw on the image. Release to finish each stroke."
             };
         }
         stroke.ValueChanged += (_, _) => stroke.Header = $"Stroke · {stroke.Value:0} px";
@@ -196,16 +280,18 @@ public sealed partial class MainWindow
         targetWidth.ValueChanged += (_, _) => LinkDimensions(true);
         targetHeight.ValueChanged += (_, _) => LinkDimensions(false);
         keepAspect.Checked += (_, _) => LinkDimensions(true);
-        var transform = Bar(
+        var transform = RustyUi.Toolbar(
             Command("Rotate left", () => EditAsync(new { op = "rotate", right = false })),
-            Command("Right", () => EditAsync(new { op = "rotate", right = true })));
+            Command("Rotate right", () => EditAsync(new { op = "rotate", right = true })));
         var resize = Command("Resize", ResizeAsync);
         var copy = Command("Copy bitmap", CopyAsync);
-        foreach (var child in new UIElement[] {
-            heading, help, colors, ink, stroke, annotation, font, cropInfo, cropActions,
-            Heading("Transform"), transform, Bar(targetWidth, targetHeight), keepAspect, resize,
-            Heading("Export"), output, encoding, Explain("Use .png, .jpg or .jpeg, or leave off the extension. Save copy always writes a new file."), copy
-        }) controls.Children.Add(child);
+        ToolTipService.SetToolTip(copy, "Copy the full-resolution image (Ctrl+C)");
+        var controls = new StackPanel { Spacing = 12, Children =
+        {
+            Inspector("Tool settings", help, annotation, colors, ink, stroke, font, cropInfo, cropActions),
+            Inspector("Transform", transform, RustyUi.Cells((targetWidth, 1), (targetHeight, 1)), keepAspect, resize),
+            Inspector("Export", output, encoding, Explain("Use .png, .jpg or .jpeg, or omit the extension. Save copy always creates a new file."), copy)
+        }};
         output.TextChanged += (_, _) =>
         {
             switch (Path.GetExtension(output.Text).ToLowerInvariant())
@@ -220,14 +306,8 @@ public sealed partial class MainWindow
             if ((ext == ".png" && encoding.SelectedIndex == 1) || (ext is ".jpg" or ".jpeg" && encoding.SelectedIndex == 0))
                 output.Text = Path.ChangeExtension(output.Text, encoding.SelectedIndex == 0 ? ".png" : ".jpg");
         };
-        controls.Visibility = Visibility.Collapsed;
-        welcome.Children.Add(Heading("Start locally"));
-        welcome.Children.Add(Explain("Take a snip with Win + Shift + S, then choose Paste. Canvas never captures your screen."));
-        welcome.Children.Add(Command("New 1280 × 720", () => ReplaceAsync("blank")));
-        welcome.Children.Add(Explain("Use Cover before sharing. Inspect every edge in Product shots before export."));
-        var panel = new StackPanel { Children = { welcome, controls } };
-        var workspace = Workspace(center, panel);
-        var commands = Bar(blank, paste, open, save);
+        editorSurface.Children.Add(Workspace(center, controls));
+        var workspace = new Grid { Children = { editorSurface, start, loading } };
         Grid? editor = null;
         foreach (var mode in Enum.GetValues<DrawTool>())
         {
@@ -244,7 +324,7 @@ public sealed partial class MainWindow
                 }
                 if (mode == DrawTool.Text && width > 0) annotation.Focus(FocusState.Programmatic);
                 return Task.CompletedTask;
-            }, commands);
+            }, editorCommands);
         }
         BuildProductShot();
         ReceivePathsAsync = paths => busy || pointer != null || coverDrag != null || panning != null
@@ -257,14 +337,6 @@ public sealed partial class MainWindow
             return (!dirty && !studioDirty && !stylePending && crop == null && pointer == null && coverDrag == null) ||
                 await ConfirmAsync("Discard unsaved work?", "Closing Canvas removes the editor image, history, product set, covers and reviews. Saved files are unchanged.", "Discard");
         };
-    }
-
-    private Button Zoom(string label, float multiplier)
-    {
-        var button = new Button { Content = label };
-        AutomationProperties.SetName(button, multiplier < 0 ? "Actual pixels" : multiplier == 0 ? "Fit image" : multiplier > 1 ? "Zoom in" : "Zoom out");
-        button.Click += (_, _) => ChangeZoom(viewport, sheet, width, multiplier);
-        return button;
     }
 
     private void FitSheet()
@@ -352,9 +424,9 @@ public sealed partial class MainWindow
         }
         undo.IsEnabled = result.GetProperty("undo").GetBoolean();
         redo.IsEnabled = result.GetProperty("redo").GetBoolean();
-        controls.IsHitTestVisible = save.IsEnabled = true;
-        controls.Visibility = sheet.Visibility = Visibility.Visible;
-        welcome.Visibility = start.Visibility = Visibility.Collapsed;
+        save.IsEnabled = true;
+        editorSurface.Visibility = editorCommands.Visibility = sheet.Visibility = Visibility.Visible;
+        start.Visibility = Visibility.Collapsed;
         SetInfo();
         FitSheet();
         if (replacing && tool == DrawTool.Text) annotation.Focus(FocusState.Programmatic);
