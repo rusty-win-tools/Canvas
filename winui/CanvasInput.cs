@@ -28,22 +28,21 @@ public sealed partial class MainWindow
     private static bool Down(VirtualKey key) =>
         (InputKeyboardSource.GetKeyStateForCurrentThread(key) & CoreVirtualKeyStates.Down) != 0;
 
-    private StackPanel Swatches()
+    private Grid Swatches()
     {
-        var panel = Bar();
-        panel.Spacing = 4;
+        var swatches = new List<(FrameworkElement, double)>();
         foreach (var (name, color) in new[] { ("Red", Color.FromArgb(255, 244, 56, 78)), ("Amber", Color.FromArgb(255, 255, 182, 30)),
             ("Green", Color.FromArgb(255, 11, 179, 127)), ("Blue", Color.FromArgb(255, 45, 114, 244)),
             ("Black", Color.FromArgb(255, 18, 24, 38)), ("White", Colors.White) })
         {
             var dot = new Border { Width = 17, Height = 17, CornerRadius = new CornerRadius(9), Background = new SolidColorBrush(color) };
-            var button = new Button { Content = dot, Padding = new Thickness(4) };
+            var button = new Button { Content = dot, Padding = new Thickness(3), HorizontalAlignment = HorizontalAlignment.Stretch };
             AutomationProperties.SetName(button, name + " ink");
             ToolTipService.SetToolTip(button, $"{name} · #{color.R:X2}{color.G:X2}{color.B:X2}");
             button.Click += (_, _) => palette.Color = color;
-            panel.Children.Add(button);
+            swatches.Add((button, 1));
         }
-        return panel;
+        return RustyUi.Cells(swatches.ToArray());
     }
 
     private void ConnectInput()

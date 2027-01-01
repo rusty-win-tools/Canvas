@@ -34,11 +34,20 @@ public sealed partial class MainWindow
     private readonly Button stopShots = new() { Content = "Stop", Visibility = Visibility.Collapsed };
     private readonly Button undoCover = new() { Content = "Undo cover" };
     private readonly Button coverTop = new() { Content = "Cover top" };
-    private readonly Button coverBottom = new() { Content = "Bottom" };
+    private readonly Button coverBottom = new() { Content = "Cover bottom" };
     private readonly Button reload = new() { Content = "Reload and clear covers", Visibility = Visibility.Collapsed };
     private readonly Button recallStyle = new() { Content = "Recall" };
     private readonly TextBlock setStatus = Explain("");
     private readonly TextBlock shotZoom = Caption("");
+    private readonly TextBlock reviewCount = Caption("");
+    private readonly Button prevShot = IconButton("\uE76B", "Previous shot (Alt+Left)");
+    private readonly Button nextShot = IconButton("\uE76C", "Next shot (Alt+Right)");
+    private readonly Grid shotSelection = new() { Visibility = Visibility.Collapsed };
+    private readonly Grid shotFooter = new() { Visibility = Visibility.Collapsed };
+    private readonly ContentControl review = new() { Visibility = Visibility.Collapsed, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly Border shotDimensions = new();
+    private readonly Border shotEmpty = RustyUi.Empty("\uE8B9", "Build a screenshot set",
+        "Add files or drop up to 100 local images here. Choose a frame, then cover private details and check each shot before exporting.");
     private readonly TextBlock coverSummary = Explain("");
     private readonly Grid shotSheet = new();
     private readonly Canvas coverLayer = new() { Background = new SolidColorBrush(Colors.Transparent) };
@@ -98,19 +107,20 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(coverTop, "Cover the top 10% of the cropped screenshot");
         ToolTipService.SetToolTip(coverBottom, "Cover the bottom 10% of the cropped screenshot");
         AutomationProperties.SetName(coverBottom, "Cover bottom");
-        coverActions.Children.Add(Bar(coverTop, coverBottom));
-        coverActions.Children.Add(undoCover);
-        coverActions.Children.Add(coverSummary);
+        coverActions.Children.Add(RustyUi.Toolbar(coverTop, coverBottom));
+        coverActions.Children.Add(RustyUi.Toolbar(undoCover, coverSummary));
         coverActions.Children.Add(privacy);
         coverActions.Children.Add(edges);
         foreach (var check in new[] { privacy, edges })
             check.Click += async (_, _) => await GuardAsync(() => RunAsync(ReviewShotAsync));
-        var tools = new StackPanel { Spacing = 8, Children =
+        review.Content = Inspector("Privacy review",
+            Explain("Drag to cover private pixels in this shot only. Check the title and exposed edges too."), reload, coverActions);
+        var tools = new StackPanel { Spacing = 12, Children =
         {
-            Heading("Private review"), Explain("Drag to cover private content on this shot only. Check the title and exposed edges too."),
-            reload, coverActions, Heading("Set style"), outputSize, padding, trim, tolerance, gradient, Bar(startSwatch, endSwatch),
-            shadow, framing, accentSwatch, brand, Bar(keep, recallStyle), reset,
-            Explain("Style changes reset all reviews. Use the wheel to zoom; drag with Space or the middle button to pan. Covers never change the editor image.")
+            review,
+            Inspector("Set layout", Explain("Changing the style resets every review."), outputSize, padding, trim, tolerance, shotDimensions),
+            Inspector("Background and frame", gradient, RustyUi.Toolbar(startSwatch, endSwatch), shadow,
+                framing, accentSwatch, brand, RustyUi.Toolbar(keep, recallStyle, reset))
         }};
         studioTools.Content = tools;
         shots.SelectionChanged += async (_, _) =>
@@ -123,20 +133,19 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(shot, "Flattened product shot preview");
         AutomationProperties.SetName(coverLayer, "Drag to cover screenshot pixels");
         AutomationProperties.SetName(shotView, "Zoom and pan the reviewed output");
-        var remove = Command("Remove", async () =>
+        var remove = IconButton("\uE74D", "Remove this shot from the set");
+        Wire(remove, async () =>
         {
             if (shotCount > 0 && await ConfirmAsync("Remove this shot?", "Discard its covers and review. No files will be removed.", "Remove"))
                 await StudioAsync(new { op = "studio", cmd = "remove" });
         });
-        var clear = Command("Clear", async () =>
+        var clear = Command("Clear set", async () =>
         {
             if (shotCount > 0 && await ConfirmAsync("Discard this set?", "Remove all shots, covers and reviews. The editor and files are unaffected.", "Clear set"))
                 await StudioAsync(new { op = "studio", cmd = "clear" });
         });
-        var prev = IconButton("\uE76B", "Previous shot (Alt+Left)");
-        var next = IconButton("\uE76C", "Next shot (Alt+Right)");
-        Wire(prev, () => StepShotAsync(-1));
-        Wire(next, () => StepShotAsync(1));
+        Wire(prevShot, () => StepShotAsync(-1));
+        Wire(nextShot, () => StepShotAsync(1));
         shotSheet.Children.Add(shot);
         shotSheet.Children.Add(coverLayer);
         shotSheet.Visibility = Visibility.Collapsed;
@@ -145,37 +154,39 @@ public sealed partial class MainWindow
         shotView.ViewChanged += (_, _) => UpdateShotZoom();
         WireView(shotView, coverLayer, () => false);
         WireCovers();
-        shotHint.HorizontalAlignment = HorizontalAlignment.Center;
-        shotHint.VerticalAlignment = VerticalAlignment.Center;
-        Button View(string label, float factor)
-        {
-            var button = new Button { Content = label };
-            button.Click += (_, _) => ChangeZoom(shotView, shotSheet, shotWidth, factor);
-            return button;
-        }
-        var body = new Grid { RowSpacing = 10 };
+        shotHint.Visibility = Visibility.Collapsed;
+        shotEmpty.MaxWidth = 420;
+        shotEmpty.HorizontalAlignment = HorizontalAlignment.Center;
+        shotEmpty.VerticalAlignment = VerticalAlignment.Center;
+        var body = new Grid { RowSpacing = 8 };
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition());
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        body.Children.Add(Row(prev, shots, Bar(next, remove, clear)));
-        var canvas = new Grid { Children = { shotView, shotHint, rendering } };
-        var footer = Row(Bar(View("Fit", 0), View("1:1", -1)), new ScrollViewer
-            { Content = new StackPanel { Children = { shotZoom, setStatus } }, MaxHeight = 90 },
-            Bar(View("−", .8f), View("+", 1.25f)));
+        shotSelection.Children.Add(Row(prevShot, shots, Bar(nextShot, remove, clear)));
+        body.Children.Add(shotSelection);
+        var board = RustyUi.Inset(shotView);
+        board.Padding = new Thickness(0);
+        var canvas = new Grid { Children = { board, shotEmpty, shotHint, rendering } };
+        shotHint.HorizontalAlignment = HorizontalAlignment.Center;
+        shotHint.VerticalAlignment = VerticalAlignment.Center;
+        shotHint.Margin = new Thickness(16);
+        reviewCount.VerticalAlignment = VerticalAlignment.Center;
+        var status = new ScrollViewer { Content = new StackPanel { Children = { shotZoom, setStatus } }, MaxHeight = 84 };
+        shotFooter.Children.Add(ViewBar(reviewCount, status, factor => ChangeZoom(shotView, shotSheet, shotWidth, factor), .8f, 1.25f));
         Grid.SetRow(canvas, 1);
-        Grid.SetRow(footer, 2);
+        Grid.SetRow(shotFooter, 2);
         body.Children.Add(canvas);
-        body.Children.Add(footer);
+        body.Children.Add(shotFooter);
         exportShot.Style = StyleFor("AccentButtonStyle");
         Wire(exportShot, ExportSetAsync);
         Wire(useEditor, () => StudioAsync(new { op = "studio", cmd = "snapshot" }));
         stopShots.Click += (_, _) => stopSet = true;
-        AddPage("Product shots", "\uE8B9", Workspace(body, new StackPanel { Children = { studioTools } }), async () =>
+        AddPage("Product shots", "\uE8B9", Workspace(body, studioTools), async () =>
         {
             CancelGesture();
             if (busy) pendingStudio = true;
             else await RunAsync(ShowStudioAsync);
-        }, Bar(Command("Add files", PickShotsAsync), useEditor, exportShot, stopShots));
+        }, RustyUi.Toolbar(Command("Add files", PickShotsAsync), useEditor, exportShot, stopShots));
     }
 
     private bool hasSnapshot;
@@ -246,7 +257,8 @@ public sealed partial class MainWindow
         styleRejected = false;
         proofToken = null;
         exportShot.IsEnabled = false;
-        coverActions.Visibility = Visibility.Collapsed;
+        review.IsEnabled = false;
+        shotEmpty.Visibility = Visibility.Collapsed;
         shotSheet.Visibility = Visibility.Collapsed;
         shotHint.Text = "Updating set style…";
         shotHint.Visibility = Visibility.Visible;
@@ -306,6 +318,13 @@ public sealed partial class MainWindow
             bool reset = index != shotIndex || items.GetArrayLength() != shotCount || replaceStyle || proofToken == null;
             shotIndex = index;
             shotCount = items.GetArrayLength();
+            shotSelection.Visibility = shotFooter.Visibility = review.Visibility = ShowIf(shotCount > 0);
+            shotEmpty.Visibility = ShowIf(shotCount == 0);
+            prevShot.IsEnabled = index > 0;
+            nextShot.IsEnabled = index + 1 < shotCount;
+            reviewCount.Text = $"{count}/{shotCount} checked";
+            ToolTipService.SetToolTip(exportShot, $"{count} of {shotCount} shots checked. Review every shot to export (Ctrl+S).");
+            review.IsEnabled = true;
             shots.Items.Clear();
             for (int i = 0; i < shotCount; i++)
             {
@@ -319,7 +338,6 @@ public sealed partial class MainWindow
             undoCover.IsEnabled = masks > 0;
             recallStyle.IsEnabled = data.GetProperty("kept").GetBoolean();
             useEditor.IsEnabled = width > 0 && !hasSnapshot && shotCount < 100;
-            exportShot.Content = $"Export {count}/{shotCount}";
             shotWidth = data.GetProperty("width").GetInt32();
             shotHeight = data.GetProperty("height").GetInt32();
             ulong token = data.GetProperty("token").GetUInt64();
@@ -337,7 +355,16 @@ public sealed partial class MainWindow
                 var source = data.GetProperty("source");
                 var bounds = data.GetProperty("picture");
                 picture = new Rect(bounds[0].GetDouble(), bounds[1].GetDouble(), bounds[2].GetDouble(), bounds[3].GetDouble());
-                setStatus.Text = $"{source[0]} × {source[1]} → crop {area[2]} × {area[3]} · PNG {shotWidth} × {shotHeight}";
+                setStatus.Text = "";
+                Grid Dimensions(string label, string w, string h, bool header = false) => RustyUi.Cells(
+                    (RustyUi.Cell(label, muted: header), 1.1), (RustyUi.Cell(w, true, header), 1), (RustyUi.Cell(h, true, header), 1));
+                shotDimensions.Child = RustyUi.Inset(new StackPanel { Spacing = 4, Children =
+                {
+                    Dimensions("Pixels", "Width", "Height", true),
+                    Dimensions("Source", source[0].ToString(), source[1].ToString()),
+                    Dimensions("Crop", area[2].ToString(), area[3].ToString()),
+                    Dimensions("PNG", shotWidth.ToString(), shotHeight.ToString())
+                }});
                 FitShot();
             }
             else if (shotCount == 0 || data.TryGetProperty("error", out _))
@@ -345,9 +372,10 @@ public sealed partial class MainWindow
                 proofToken = null;
                 shot.Source = null;
                 shotSheet.Visibility = coverActions.Visibility = Visibility.Collapsed;
-                shotHint.Visibility = Visibility.Visible;
+                shotDimensions.Child = null;
+                shotHint.Visibility = ShowIf(shotCount > 0);
                 reload.Visibility = ShowIf(shotCount > 0);
-                shotHint.Text = shotCount == 0 ? "Add or drop screenshots, or take an editor snapshot." : data.GetProperty("error").GetString() ?? "";
+                shotHint.Text = shotCount == 0 ? "" : data.GetProperty("error").GetString() ?? "";
                 setStatus.Text = shotZoom.Text = "";
             }
             exportShot.IsEnabled = proofToken == token && data.GetProperty("ready").GetBoolean() && !stylePending;
@@ -415,7 +443,7 @@ public sealed partial class MainWindow
         if (proofToken == null || !(shotSheet.Width > 0) || shotView.XamlRoot == null) return;
         double zoom = shotSheet.Width * shotView.ZoomFactor * shotView.XamlRoot.RasterizationScale / shotWidth;
         shotZoom.Text = $"Shot-{shotIndex + 1:000}.png · {zoom:P0}";
-        ToolTipService.SetToolTip(shotZoom, shotZoom.Text);
+        ToolTipService.SetToolTip(shotZoom, $"{shotZoom.Text}. Wheel to zoom. Hold Space or the middle button and drag to pan.");
     }
 
     private Rect CoverBounds(Point start, Point end)
